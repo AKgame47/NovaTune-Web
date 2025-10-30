@@ -1,6 +1,6 @@
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/mysql2";
-import { InsertUser, users } from "../drizzle/schema";
+import { InsertUser, users, songs, playlists, playlistSongs, listeningHistory, userPreferences, InsertUserPreferences } from "../drizzle/schema";
 import { ENV } from './_core/env';
 
 let _db: ReturnType<typeof drizzle> | null = null;
@@ -89,4 +89,77 @@ export async function getUserByOpenId(openId: string) {
   return result.length > 0 ? result[0] : undefined;
 }
 
-// TODO: add feature queries here as your schema grows.
+// Music-related queries
+export async function getSongById(songId: string) {
+  const db = await getDb();
+  if (!db) return undefined;
+  const result = await db.select().from(songs).where(eq(songs.id, songId)).limit(1);
+  return result.length > 0 ? result[0] : undefined;
+}
+
+export async function getUserPlaylists(userId: number) {
+  const db = await getDb();
+  if (!db) return [];
+  return await db.select().from(playlists).where(eq(playlists.userId, userId));
+}
+
+export async function getPlaylistSongs(playlistId: number) {
+  const db = await getDb();
+  if (!db) return [];
+  const result = await db
+    .select()
+    .from(playlistSongs)
+    .leftJoin(songs, eq(playlistSongs.songId, songs.id))
+    .where(eq(playlistSongs.playlistId, playlistId))
+    .orderBy(playlistSongs.position);
+  return result;
+}
+
+export async function createPlaylist(userId: number, name: string, description?: string) {
+  const db = await getDb();
+  if (!db) throw new Error('Database not available');
+  const result = await db.insert(playlists).values({
+    userId,
+    name,
+    description,
+  });
+  return result;
+}
+
+export async function addSongToPlaylist(playlistId: number, songId: string, position: number) {
+  const db = await getDb();
+  if (!db) throw new Error('Database not available');
+  return await db.insert(playlistSongs).values({
+    playlistId,
+    songId,
+    position,
+  });
+}
+
+export async function recordListeningHistory(userId: number, songId: string, duration: number) {
+  const db = await getDb();
+  if (!db) return;
+  await db.insert(listeningHistory).values({
+    userId,
+    songId,
+    duration,
+  });
+}
+
+export async function getUserPreferences(userId: number) {
+  const db = await getDb();
+  if (!db) return undefined;
+  const result = await db.select().from(userPreferences).where(eq(userPreferences.userId, userId)).limit(1);
+  return result.length > 0 ? result[0] : undefined;
+}
+
+export async function updateUserPreferences(userId: number, preferences: Partial<InsertUserPreferences>) {
+  const db = await getDb();
+  if (!db) throw new Error('Database not available');
+  const existing = await getUserPreferences(userId);
+  if (existing) {
+    await db.update(userPreferences).set(preferences).where(eq(userPreferences.userId, userId));
+  } else {
+    await db.insert(userPreferences).values({ userId, ...preferences });
+  }
+}
